@@ -10,7 +10,16 @@ COPY pyproject.toml uv.lock ./
 
 ENV UV_PROJECT_ENVIRONMENT=/opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
+ENV UV_LINK_MODE=copy
 
-RUN uv sync --locked --no-install-project
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --locked --no-install-project
 
 COPY . .
+
+RUN adduser \
+    --disabled-password \
+    --no-create-home \
+    django-user
+
+USER django-user
