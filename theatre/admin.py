@@ -1,3 +1,6 @@
 from django.contrib import admin
 
-# Register your models here.
+from theatre.models import TheatreHall, HallSection
+
+admin.site.register(TheatreHall)
+admin.site.register(HallSection)
