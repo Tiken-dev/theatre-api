@@ -2,6 +2,22 @@ from django.core.validators import MinValueValidator
 from django.db import models
 
 
+class Person(models.Model):
+    first_name = models.CharField(max_length=255)
+    last_name = models.CharField(max_length=255)
+
+    @property
+    def full_name(self) -> str:
+        return f"{self.first_name} {self.last_name}"
+
+    def __str__(self) -> str:
+        return self.full_name
+
+    class Meta:
+        abstract = True
+        ordering = ["last_name", "first_name"]
+
+
 class TheatreHall(models.Model):
     name = models.CharField(max_length=255, unique=True)
 
@@ -55,19 +71,8 @@ class Genre(models.Model):
         ordering = ["name"]
 
 
-class Author(models.Model):
-    first_name = models.CharField(max_length=255)
-    last_name = models.CharField(max_length=255)
-
-    @property
-    def full_name(self) -> str:
-        return f"{self.first_name} {self.last_name}"
-
-    def __str__(self) -> str:
-        return self.full_name
-
-    class Meta:
-        ordering = ["last_name", "first_name"]
+class Author(Person):
+    pass
 
 
 class Production(models.Model):
