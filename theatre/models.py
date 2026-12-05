@@ -1,5 +1,10 @@
+from datetime import timedelta
+
+from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models
+from django.db.models import Q
+from django.utils import timezone
 
 
 class Person(models.Model):
@@ -108,3 +113,210 @@ class Role(models.Model):
                 name="unique_production_role",
             )
         ]
+
+
+class Actor(Person):
+    pass
+
+
+class PerformanceStatus(models.TextChoices):
+    SCHEDULED = "scheduled", "Scheduled"
+    CANCELED = "canceled", "Canceled"
+    POSTPONED = "postponed", "Postponed"
+
+
+class Performance(models.Model):
+    production = models.ForeignKey(
+        Production,
+        related_name="performances",
+        on_delete=models.PROTECT,
+    )
+    theatre_hall = models.ForeignKey(
+        TheatreHall,
+        related_name="performances",
+        on_delete=models.PROTECT,
+    )
+    show_time = models.DateTimeField()
+    status = models.CharField(
+        max_length=20,
+        choices=PerformanceStatus.choices,
+        default=PerformanceStatus.SCHEDULED,
+    )
+
+    class Meta:
+        ordering = ["-show_time"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["theatre_hall", "show_time"],
+                condition=Q(status=PerformanceStatus.SCHEDULED),
+                name="unique_theatre_hall_show"
+            )
+        ]
+
+    @property
+    def has_started(self) -> bool:
+        return self.show_time <= timezone.now()
+
+    def validate_show_time(self) -> None:
+        if not self.show_time:
+            return
+        if self.has_started and self._state.adding:
+            raise ValidationError(
+                {
+                    "show_time": (
+                        "Cannot schedule a performance in the past."
+                    )
+                }
+            )
+        elif self.has_started and not self._state.adding:
+            existing_show_time = (
+                Performance.objects
+                .values_list("show_time", flat=True)
+                .get(pk=self.pk)
+            )
+            if existing_show_time != self.show_time:
+                raise ValidationError(
+                    {
+                        "show_time": (
+                            "Cannot reschedule a performance "
+                            "to a past date and time."
+                        )
+                    }
+                )
+
+
+
+    def validate_show_time_overlap(self) -> None:  # TODO: add docstring to validation methods
+        if self.status != PerformanceStatus.SCHEDULED:
+            return
+        if not all((self.show_time, self.production_id, self.theatre_hall_id)):
+            return
+        scheduled_shows = (
+            Performance.objects.filter(
+                status=PerformanceStatus.SCHEDULED,
+                theatre_hall=self.theatre_hall,
+                show_time__date=timezone.localtime(self.show_time).date()
+            )
+            .select_related("production")
+            .exclude(pk=self.pk)
+        )
+
+        new_start = self.show_time
+        new_end = new_start + timedelta(minutes=self.production.duration)
+
+        for show in scheduled_shows:
+            existing_start = show.show_time
+            existing_end = existing_start + timedelta(minutes=show.production.duration)
+
+            if new_end > existing_start and new_start < existing_end:
+                raise ValidationError(
+                    {
+                        "show_time": (
+                            f"The {self.theatre_hall.name} is already booked "
+                            f"for '{show.production.title}' "
+                            f"from {timezone.localtime(existing_start):%Y-%m-%d %H:%M} "
+                            f"to {timezone.localtime(existing_end):%Y-%m-%d %H:%M}"
+                        )
+                    }
+                )
+
+    def clean(self) -> None:
+        super().clean()
+        self.validate_show_time()
+        self.validate_show_time_overlap()
+
+    def save(self, *args, **kwargs) -> None:
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    def __str__(self) -> str:
+        return (
+            f"Production: {self.production.title} "
+            f"in {self.theatre_hall.name} "
+            f"at {timezone.localtime(self.show_time):%Y-%m-%d %H:%M}"
+        )
+
+
+class PerformanceCast(models.Model):
+    performance = models.ForeignKey(
+        Performance,
+        on_delete=models.CASCADE,
+        related_name="performance_casts",
+    )
+    role = models.ForeignKey(
+        Role,
+        on_delete=models.PROTECT,
+        related_name="performance_casts",
+    )
+    actor = models.ForeignKey(
+        Actor,
+        on_delete=models.PROTECT,
+        related_name="performance_casts",
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["performance", "role"],
+                name="unique_performance_cast_role",
+            )
+        ]
+
+    def __str__(self) -> str:
+        return (
+            f"Performance: {self.performance.production.title} "
+            f"in {self.performance.theatre_hall.name} "
+            f"at {timezone.localtime(self.performance.show_time):%Y-%m-%d %H:%M}; "
+            f"Role: {self.role.name}; "
+            f"Actor: {self.actor.full_name}."
+        )
+
+    def validate_role_production(self) -> None:
+        if not all((self.role_id, self.performance_id)):
+            return
+        if self.performance.production_id != self.role.production_id:
+            raise ValidationError(
+                {
+                    "role": (
+                        f"The role {self.role.name} "
+                        f"belongs to {self.role.production.title}, "
+                        f"not to {self.performance.production.title}"
+                    )
+                }
+            )
+
+    def validate_performance_status(self) -> None:
+        if not self.performance_id:
+            return
+        if self.performance.status == PerformanceStatus.CANCELED:
+            raise ValidationError(
+                {
+                    "performance": (
+                        "Cannot create or modify cast assignments "
+                        "for a canceled performance."
+                    )
+                }
+            )
+
+    def validate_performance_show_time(self) -> None:
+        if not self.performance_id:
+            return
+        if self.performance.has_started:
+            raise ValidationError(
+                {
+                    "performance": (
+                        "Cannot create or modify cast assignments "
+                        "for a performance that has already started."
+                    )
+                }
+            )
+
+    def clean(self) -> None:
+        super().clean()
+        self.validate_role_production()
+        self.validate_performance_status()
+        self.validate_performance_show_time()
+
+    def save(self, *args, **kwargs) -> None:
+        self.full_clean()
+        super().save(*args, **kwargs)
