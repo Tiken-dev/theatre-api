@@ -1,4 +1,5 @@
 from datetime import timedelta
+from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
@@ -50,7 +51,7 @@ class HallSection(models.Model):
     seats_in_row = models.PositiveIntegerField(validators=[MinValueValidator(1)])
 
     def __str__(self) -> str:
-        return self.name
+        return f"{self.name} from {self.theatre_hall.name}"
 
     @property
     def section_capacity(self) -> int:
@@ -263,10 +264,11 @@ class PerformanceCast(models.Model):
         ]
 
     def __str__(self) -> str:
+        show_time = timezone.localtime(self.performance.show_time)
         return (
             f"Performance: {self.performance.production.title} "
             f"in {self.performance.theatre_hall.name} "
-            f"at {timezone.localtime(self.performance.show_time):%Y-%m-%d %H:%M}; "
+            f"at {show_time:%Y-%m-%d %H:%M}; "
             f"Role: {self.role.name}; "
             f"Actor: {self.actor.full_name}."
         )
@@ -320,3 +322,96 @@ class PerformanceCast(models.Model):
     def save(self, *args, **kwargs) -> None:
         self.full_clean()
         super().save(*args, **kwargs)
+
+
+class PerformanceSectionPrice(models.Model):
+    performance = models.ForeignKey(
+        Performance,
+        on_delete=models.PROTECT,
+        related_name="performance_prices",
+    )
+    hall_section = models.ForeignKey(
+        HallSection,
+        on_delete=models.PROTECT,
+        related_name="performance_prices",
+    )
+    price = models.DecimalField(
+        max_digits=6,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal(1))],
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["performance", "hall_section"],
+                name="unique_performance_section_price",
+            ),
+            models.CheckConstraint(
+                condition=Q(price__gte=1),
+                name="performance_section_price_gte_1"
+            )
+        ]
+
+    def validate_hall_section(self) -> None:
+        if not all((self.performance_id, self.hall_section_id)):
+            return
+        if (
+            self.performance.theatre_hall_id
+            != self.hall_section.theatre_hall_id
+        ):
+            raise ValidationError(
+                {
+                    "hall_section": (
+                        f"The selected hall section belongs to "
+                        "a different theatre hall: " 
+                        f"{self.hall_section.theatre_hall.name}"
+                    )
+                }
+            )
+
+    def validate_performance_status(self) -> None:
+        if not self.performance_id:
+            return
+        if self.performance.status == PerformanceStatus.CANCELED:
+            raise ValidationError(
+                {
+                    "performance": (
+                        "Cannot create or modify price assignments "
+                        "for a canceled performance."
+                    )
+                }
+            )
+
+    def validate_performance_show_time(self) -> None:
+        if not self.performance_id:
+            return
+        if self.performance.has_started:
+            raise ValidationError(
+                {
+                    "performance": (
+                        "Cannot create or modify price assignments "
+                        "for a performance that has already started."
+                    )
+                }
+            )
+
+    def clean(self) -> None:
+        super().clean()
+        self.validate_hall_section()
+        self.validate_performance_status()
+        self.validate_performance_show_time()
+
+    def save(self, *args, **kwargs) -> None:
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    def __str__(self) -> str:
+        show_time = timezone.localtime(self.performance.show_time)
+        return (
+            f"{self.performance.production.title} - "
+            f"{self.hall_section.theatre_hall.name} - "
+            f"{self.hall_section.name} - "
+            f"{show_time:%Y-%m-%d %H:%M} - "
+            f"{self.price} UAH"
+        )
