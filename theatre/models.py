@@ -107,7 +107,7 @@ class Role(models.Model):
         return f"{self.name} - ({self.production.title})"
 
     class Meta:
-        ordering = ["name"]
+        ordering = ["production__title", "name"]
         constraints = [
             models.UniqueConstraint(
                 fields=["production", "name"],
@@ -262,6 +262,11 @@ class PerformanceCast(models.Model):
                 name="unique_performance_cast_role",
             )
         ]
+        ordering = [
+            "-performance__show_time",
+            "performance_id",
+            "role__name"
+        ]
 
     def __str__(self) -> str:
         show_time = timezone.localtime(self.performance.show_time)
@@ -351,6 +356,13 @@ class PerformanceSectionPrice(models.Model):
                 condition=Q(price__gte=1),
                 name="performance_section_price_gte_1"
             )
+        ]
+        ordering = [
+            "-performance__show_time__date",
+            "performance__theatre_hall__name",
+            "-performance__show_time",
+            "performance_id",
+            "hall_section__name",
         ]
 
     def validate_hall_section(self) -> None:
