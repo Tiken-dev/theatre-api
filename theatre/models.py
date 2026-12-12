@@ -1,11 +1,13 @@
 from datetime import timedelta
 from decimal import Decimal
 
-from django.core.exceptions import ValidationError
+from django.core.exceptions import ValidationError, ObjectDoesNotExist
 from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models import Q
 from django.utils import timezone
+
+from theatre_service import settings
 
 
 class Person(models.Model):
@@ -424,6 +426,180 @@ class PerformanceSectionPrice(models.Model):
             f"{self.performance.production.title} - "
             f"{self.hall_section.theatre_hall.name} - "
             f"{self.hall_section.name} - "
+            f"{show_time:%Y-%m-%d %H:%M} - "
+            f"{self.price} UAH"
+        )
+
+
+class Reservation(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="reservations",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.user} - {self.created_at}"
+
+    class Meta:
+        ordering = ["-created_at"]
+
+
+class Ticket(models.Model):
+    performance = models.ForeignKey(
+        Performance,
+        on_delete=models.PROTECT,
+        related_name="tickets",
+    )
+    hall_section = models.ForeignKey(
+        HallSection,
+        on_delete=models.PROTECT,
+        related_name="tickets",
+    )
+    reservation = models.ForeignKey(
+        Reservation,
+        on_delete=models.CASCADE,
+        related_name="tickets",
+    )
+    row = models.PositiveIntegerField()
+    seat = models.PositiveIntegerField()
+    price = models.DecimalField(
+        max_digits=6,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal(1))],
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=[
+                    "performance",
+                    "hall_section",
+                    "row",
+                    "seat"
+                ],
+                name="unique_performance_ticket",
+            ),
+            models.CheckConstraint(
+                condition=Q(price__gte=1, row__gte=1, seat__gte=1),
+                name="price_row_seat_gte_1",
+            )
+        ]
+        ordering = [
+            "-reservation__created_at",
+            "reservation_id",
+        ]
+
+    @staticmethod
+    def validate_ticket(row, seat, hall_section, error_to_raise) -> None:
+        if row is None or seat is None:
+            return
+        for ticket_attr_value, ticket_attr_name, hall_section_attr_name in [
+            (row, "row", "rows"),
+            (seat, "seat", "seats_in_row"),
+        ]:
+            max_value = getattr(hall_section, hall_section_attr_name)
+            if not (1 <= ticket_attr_value <= max_value):
+                raise error_to_raise(
+                    {
+                        ticket_attr_name: f"{ticket_attr_name} "
+                        f"number must be in available range: "
+                        f"(1, {hall_section_attr_name}): "
+                        f"(1, {max_value})"
+                    }
+                )
+
+    def validate_hall_section(self) -> None:
+        if not all((self.performance_id, self.hall_section_id)):
+            return
+        if (
+            self.hall_section.theatre_hall_id
+            != self.performance.theatre_hall_id
+        ):
+            raise ValidationError(
+                {
+                    "hall_section": (
+                        f"The selected hall section belongs to "
+                        "a different theatre hall: " 
+                        f"{self.hall_section.theatre_hall.name}"
+                    )
+                }
+            )
+
+    def validate_performance_status(self) -> None:
+        if not self.performance_id:
+            return
+        if self.performance.status == PerformanceStatus.CANCELED:
+            raise ValidationError(
+                {
+                    "performance": (
+                        "Cannot create or modify ticket assignments "
+                        "for a canceled performance."
+                    )
+                }
+            )
+
+    def validate_performance_show_time(self) -> None:
+        if not self.performance_id:
+            return
+        if self.performance.has_started:
+            raise ValidationError(
+                {
+                    "performance": (
+                        "Cannot create or modify tickets "
+                        "for a performance that has already started."
+                    )
+                }
+            )
+
+    def set_price(self) -> None:
+        if not all((self.performance_id, self.hall_section_id)):
+            return
+        try:
+            section_price = (
+                self.hall_section.performance_prices.get(
+                    performance_id=self.performance_id
+                )
+            )
+        except PerformanceSectionPrice.DoesNotExist:
+            raise ValidationError(
+                message="The price has not been set for this hall section."
+            )
+
+        self.price = section_price.price
+
+    def clean(self) -> None:
+        super().clean()
+        self.validate_hall_section()
+        self.validate_performance_status()
+        self.validate_performance_show_time()
+
+        if not self.hall_section_id:
+            return
+
+        self.validate_ticket(
+            self.row,
+            self.seat,
+            self.hall_section,
+            ValidationError
+        )
+
+    def save(self, *args, **kwargs) -> None:
+        if self._state.adding:
+            self.set_price()
+
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        show_time = timezone.localtime(self.performance.show_time)
+        return (
+            f"{self.performance.production.title} - "
+            f"{self.hall_section.theatre_hall.name} - "
+            f"{self.hall_section.name} - "
+            f"Row: {self.row} - "
+            f"Seat: {self.seat} - "
             f"{show_time:%Y-%m-%d %H:%M} - "
             f"{self.price} UAH"
         )
