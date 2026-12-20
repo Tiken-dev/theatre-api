@@ -1,7 +1,7 @@
 from rest_framework import serializers
 
 from theatre.models import (
-    TheatreHall, HallSection, Genre, Author, Actor, Role, Production,
+    TheatreHall, HallSection, Genre, Author, Actor, Role, Production, Performance,
 )
 
 
@@ -106,11 +106,25 @@ class ProductionSerializer(serializers.ModelSerializer):
         )
 
 
+class UpcomingPerformanceSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Performance
+        fields = (
+            "id",
+            "show_time"
+        )
+
+
+
 class ProductionDetailSerializer(ProductionSerializer):
     roles = serializers.SlugRelatedField(
         many=True,
         read_only=True,
         slug_field="name"
+    )
+    upcoming_performances = UpcomingPerformanceSerializer(
+        many=True,
+        read_only=True,
     )
 
     class Meta:
@@ -123,4 +137,5 @@ class ProductionDetailSerializer(ProductionSerializer):
             "roles",
             "description",
             "duration",
+            "upcoming_performances"
         )

@@ -1,8 +1,13 @@
+from datetime import timedelta
+
+from django.db.models import Prefetch
+from django.utils import timezone
+
 from rest_framework.viewsets import GenericViewSet
 from rest_framework import mixins
 
 from theatre.models import (
-    TheatreHall, Actor, Production,
+    TheatreHall, Actor, Production, Performance, PerformanceStatus,
 )
 from theatre.serializers import (
     TheatreHallSerializer, TheatreHallDetailSerializer,
@@ -51,9 +56,21 @@ class ProductionViewSet(
         return ProductionSerializer
 
     def get_queryset(self):
-        queryset = self.queryset
+        queryset = super().get_queryset()
 
         if self.action == "retrieve":
-            queryset = queryset.prefetch_related("roles")
+            now = timezone.now()
+            end_date = now + timedelta(days=31)
+            upcoming_performances = Prefetch(
+                "performances",
+                queryset=Performance.objects.filter(
+                    show_time__gt=now,
+                    show_time__lte=end_date,
+                    status=PerformanceStatus.SCHEDULED
+                )
+                .order_by("show_time"),
+                to_attr="upcoming_performances",
+            )
+            queryset = queryset.prefetch_related(upcoming_performances, "roles")
 
         return queryset
