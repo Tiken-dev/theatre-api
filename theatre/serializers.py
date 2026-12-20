@@ -1,8 +1,7 @@
 from rest_framework import serializers
 
 from theatre.models import (
-    TheatreHall,
-    HallSection,
+    TheatreHall, HallSection, Genre, Author, Actor, Role, Production,
 )
 
 
@@ -41,4 +40,87 @@ class TheatreHallDetailSerializer(TheatreHallSerializer):
             "name",
             "hall_sections",
             "hall_capacity",
+        )
+
+
+class GenreSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Genre
+        fields = (
+            "id",
+            "name",
+        )
+
+
+class AuthorSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Author
+        fields = (
+            "id",
+            "full_name"
+        )
+
+
+class ActorSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Actor
+        fields = (
+            "id",
+            "full_name"
+        )
+
+
+class RoleSerializer(serializers.ModelSerializer):
+    production = serializers.SlugRelatedField(
+        read_only=True,
+        slug_field="title"
+    )
+
+    class Meta:
+        model = Role
+        fields = (
+            "id",
+            "name",
+            "production"
+        )
+
+
+class ProductionSerializer(serializers.ModelSerializer):
+    genres = GenreSerializer(
+        many=True,
+        read_only=True,
+    )
+    authors = AuthorSerializer(
+        many=True,
+        read_only=True,
+    )
+
+    class Meta:
+        model = Production
+        fields = (
+            "id",
+            "title",
+            "genres",
+            "authors",
+            "duration"
+        )
+
+
+class ProductionDetailSerializer(ProductionSerializer):
+    roles = serializers.SlugRelatedField(
+        many=True,
+        read_only=True,
+        slug_field="name"
+    )
+
+    class Meta:
+        model = Production
+        fields = (
+            "id",
+            "title",
+            "genres",
+            "authors",
+            "roles",
+            "description",
+            "duration",
         )
