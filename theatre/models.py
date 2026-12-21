@@ -147,7 +147,7 @@ class Performance(models.Model):
     )
 
     class Meta:
-        ordering = ["-show_time"]
+        ordering = ["show_time"]
         constraints = [
             models.UniqueConstraint(
                 fields=["theatre_hall", "show_time"],

@@ -67,8 +67,7 @@ class ProductionViewSet(
                     show_time__gt=now,
                     show_time__lte=end_date,
                     status=PerformanceStatus.SCHEDULED
-                )
-                .order_by("show_time"),
+                ),
                 to_attr="upcoming_performances",
             )
             queryset = queryset.prefetch_related(upcoming_performances, "roles")
