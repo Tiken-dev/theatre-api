@@ -8,10 +8,12 @@ from rest_framework import mixins
 
 from theatre.models import (
     TheatreHall, Actor, Production, Performance, PerformanceStatus,
+    PerformanceCast
 )
 from theatre.serializers import (
     TheatreHallSerializer, TheatreHallDetailSerializer,
     ActorSerializer, ProductionSerializer, ProductionDetailSerializer,
+    PerformanceSerializer, PerformanceDetailSerializer,
 )
 
 
@@ -71,5 +73,39 @@ class ProductionViewSet(
                 to_attr="upcoming_performances",
             )
             queryset = queryset.prefetch_related(upcoming_performances, "roles")
+
+        return queryset
+
+
+class PerformanceViewSet(
+    mixins.ListModelMixin,
+    mixins.RetrieveModelMixin,
+    GenericViewSet
+):
+    queryset = Performance.objects.select_related(
+            "production",
+            "theatre_hall",
+        )
+    serializer_class = PerformanceSerializer
+
+    def get_serializer_class(self):
+        if self.action == "retrieve":
+            return PerformanceDetailSerializer
+
+        return PerformanceSerializer
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+
+        if self.action == "retrieve":
+            available_casts = Prefetch(
+                "performance_casts",
+                queryset=PerformanceCast.objects.select_related(
+                    "role",
+                    "actor"
+
+                )
+            )
+            queryset = queryset.prefetch_related(available_casts)
 
         return queryset
