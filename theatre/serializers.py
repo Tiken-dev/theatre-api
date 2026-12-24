@@ -2,7 +2,7 @@ from rest_framework import serializers
 
 from theatre.models import (
     TheatreHall, HallSection, Genre, Author, Actor, Role, Production,
-    Performance, PerformanceCast,
+    Performance, PerformanceCast, PerformanceSectionPrice, Ticket,
 )
 
 
@@ -237,4 +237,56 @@ class ActorDetailSerializer(ActorSerializer):
             "id",
             "full_name",
             "upcoming_performances"
+        )
+
+
+class PerformanceSectionPriceSerializer(serializers.ModelSerializer):
+    hall_section = serializers.SlugRelatedField(
+        read_only=True,
+        slug_field="name"
+    )
+
+    class Meta:
+        model = PerformanceSectionPrice
+        fields = (
+            "hall_section_id",
+            "hall_section",
+            "price"
+        )
+
+
+class TakenSeatSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Ticket
+        fields = (
+            "hall_section_id",
+            "row",
+            "seat"
+        )
+
+
+class PerformanceSeatsSerializer(PerformanceSerializer):
+    theatre_hall = TheatreHallDetailSerializer(
+        read_only=True
+    )
+    section_prices = PerformanceSectionPriceSerializer(
+        many=True,
+        read_only=True,
+        source="performance_prices"
+    )
+    taken_seats = TakenSeatSerializer(
+        many=True,
+        read_only=True,
+        source="tickets"
+    )
+
+    class Meta:
+        model = Performance
+        fields = (
+            "id",
+            "production",
+            "show_time",
+            "theatre_hall",
+            "section_prices",
+            "taken_seats",
         )

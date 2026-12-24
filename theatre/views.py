@@ -2,18 +2,21 @@ from datetime import timedelta
 
 from django.db.models import Prefetch
 from django.utils import timezone
+from rest_framework.decorators import action
+from rest_framework.response import Response
 
 from rest_framework.viewsets import GenericViewSet
 from rest_framework import mixins
 
 from theatre.models import (
     TheatreHall, Actor, Production, Performance, PerformanceStatus,
-    PerformanceCast
+    PerformanceCast, PerformanceSectionPrice
 )
 from theatre.serializers import (
     TheatreHallSerializer, TheatreHallDetailSerializer,
     ActorSerializer, ProductionSerializer, ProductionDetailSerializer,
     PerformanceSerializer, PerformanceDetailSerializer, ActorDetailSerializer,
+    PerformanceSeatsSerializer,
 )
 
 
@@ -122,6 +125,9 @@ class PerformanceViewSet(
         if self.action == "retrieve":
             return PerformanceDetailSerializer
 
+        if self.action == "seats":
+            return PerformanceSeatsSerializer
+
         return PerformanceSerializer
 
     def get_queryset(self):
@@ -138,4 +144,27 @@ class PerformanceViewSet(
             )
             queryset = queryset.prefetch_related(available_casts)
 
+        if self.action == "seats":
+            prefetch = Prefetch(
+                "performance_prices",
+                queryset=PerformanceSectionPrice.objects.select_related(
+                    "hall_section"
+                )
+            )
+            queryset = queryset.prefetch_related(
+                prefetch,
+                "theatre_hall__hall_sections",
+                "tickets"
+            )
+
         return queryset
+
+    @action(
+        methods=["get"],
+        detail=True,
+    )
+    def seats(self, request, pk=None):
+        performance = self.get_object()
+        serializer = self.get_serializer(performance)
+
+        return Response(serializer.data)
