@@ -13,7 +13,7 @@ from theatre.models import (
 from theatre.serializers import (
     TheatreHallSerializer, TheatreHallDetailSerializer,
     ActorSerializer, ProductionSerializer, ProductionDetailSerializer,
-    PerformanceSerializer, PerformanceDetailSerializer,
+    PerformanceSerializer, PerformanceDetailSerializer, ActorDetailSerializer,
 )
 
 
@@ -39,6 +39,36 @@ class ActorViewSet(
 ):
     queryset = Actor.objects.all()
     serializer_class = ActorSerializer
+
+    def get_serializer_class(self):
+        if self.action == "retrieve":
+            return ActorDetailSerializer
+
+        return ActorSerializer
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+
+        if self.action == "retrieve":
+            now = timezone.now()
+            end_date = now + timedelta(days=31)
+            upcoming_performances = Prefetch(
+                "performance_casts",
+                queryset=PerformanceCast.objects.filter(
+                    performance__show_time__gt=now,
+                    performance__show_time__lte=end_date,
+                    performance__status=PerformanceStatus.SCHEDULED
+                )
+                .select_related(
+                    "role",
+                    "performance__production"
+                ),
+                to_attr="upcoming_performances",
+            )
+            queryset = queryset.prefetch_related(upcoming_performances)
+
+        return queryset
+
 
 
 class ProductionViewSet(

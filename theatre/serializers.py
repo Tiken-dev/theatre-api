@@ -198,3 +198,43 @@ class PerformanceDetailSerializer(PerformanceSerializer):
             "show_time",
             "cast",
         )
+
+
+class ActorPerformanceSerializer(serializers.ModelSerializer):
+    production = serializers.SlugRelatedField(
+        read_only=True,
+        slug_field="title",
+        source="performance.production"
+    )
+    show_time = serializers.DateTimeField(
+        read_only=True,
+        source="performance.show_time"
+    )
+    role = serializers.SlugRelatedField(
+        read_only=True,
+        slug_field="name"
+    )
+
+    class Meta:
+        model = PerformanceCast
+        fields = (
+            "performance_id",
+            "production",
+            "show_time",
+            "role"
+        )
+
+
+class ActorDetailSerializer(ActorSerializer):
+    upcoming_performances = ActorPerformanceSerializer(
+        many=True,
+        read_only=True,
+    )
+
+    class Meta:
+        model = Actor
+        fields = (
+            "id",
+            "full_name",
+            "upcoming_performances"
+        )
